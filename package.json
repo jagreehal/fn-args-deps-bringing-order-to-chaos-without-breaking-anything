@@ -1,0 +1,10 @@
+{
+  "name": "fn-args-deps-bringing-order-to-chaos-without-breaking-anything",
+  "private": true,
+  "description": "Bringing order to chaos without breaking anything",
+  "scripts": {
+    "lint": "pnpm -r run lint",
+    "test": "pnpm -r run test",
+    "test:all": "pnpm -r run test"
+  }
+}

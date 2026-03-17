@@ -1,0 +1,8 @@
+packages:
+  - "step-0-blackfield"
+  - "step-1-characterization"
+  - "step-2-fn-args-deps"
+  - "step-3-autotel-trace"
+  - "step-4-composition-root"
+  - "step-5-observable-codebase"
+  - "step-6-adding-features"

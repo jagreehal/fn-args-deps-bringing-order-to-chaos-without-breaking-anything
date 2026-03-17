@@ -1,0 +1,18 @@
+const { trace } = require("autotel");
+
+const chargePayment = trace(
+  (ctx) =>
+    async (args, deps) => {
+      ctx.setAttribute("customer.id", args.customerId);
+      ctx.setAttribute("payment.amount", args.amountInCents);
+
+      const result = await deps.charge(args.customerId, args.amountInCents);
+
+      ctx.setAttribute("payment.success", result.success);
+      ctx.setAttribute("payment.transactionId", result.transactionId);
+
+      return result;
+    }
+);
+
+module.exports = { chargePayment };

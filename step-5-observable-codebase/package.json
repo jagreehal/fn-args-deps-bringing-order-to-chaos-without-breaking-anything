@@ -1,0 +1,18 @@
+{
+  "name": "step-5-observable-codebase",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "lint": "echo 'No lint'",
+    "test": "jest"
+  },
+  "dependencies": {
+    "express": "^5.2.1",
+    "autotel": "^2.24.0",
+    "pino": "^10.3.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "jest": "^30.1.3"
+  }
+}

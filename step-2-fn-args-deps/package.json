@@ -1,0 +1,16 @@
+{
+  "name": "step-2-fn-args-deps",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "lint": "echo 'No lint'",
+    "test": "jest"
+  },
+  "dependencies": {
+    "express": "^5.2.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "jest": "^30.1.3"
+  }
+}
