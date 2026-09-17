@@ -1,77 +1,75 @@
 # Step 3: Autotel Trace Wrappers
 
-> Add distributed tracing without changing behavior.
+Add distributed tracing without changing behaviour.
 
-This step wraps every extracted function with [autotel](https://github.com/jagreehal/autotel)'s `trace()` to create spans in your distributed tracing system.
+This step wraps each extracted function with [autotel](https://github.com/jagreehal/autotel)'s `trace()`. Each call now records a span.
 
 ## What changed
 
-- Added `instrumentation.js`, which initializes the tracing SDK (OpenTelemetry provider, exporters, etc.)
-- Every domain function is wrapped with `trace()`, which creates a span each time the function is called
-- Business logic is unchanged
+- `src/instrumentation.js` initialises the tracing SDK. `index.js` requires it first.
+- Each domain function is wrapped:
 
-## Why tests still pass
+```js
+const { trace, ctx } = require("autotel");
 
-`trace()` is transparent when the tracing SDK is not initialized. The function signature stays the same, so existing tests work without modification.
+const chargePayment = trace("chargePayment", async (args, deps = defaultDeps) => {
+  ctx.setAttribute("payment.customerId", args.customerId);
+  ctx.setAttribute("payment.amountInCents", args.amountInCents);
+  return deps.charge(args.customerId, args.amountInCents);
+});
+```
+
+`ctx` resolves to the active span from anywhere inside the traced body, so the function signature stays `fn(args, deps)`. Business logic is untouched.
+
+## Why the existing tests still pass
+
+`trace()` returns a function with the same signature. Without an initialised SDK, `ctx.setAttribute` is a no-op. Steps 1 and 2 tests run as before.
+
+## The proof
+
+`tests/tracing.test.js` initialises the SDK with an in-memory exporter and asserts three things:
+
+- One span per traced function, and `chargePayment` nests under `processOrder` in the same trace
+- The span carries the business facts: `order.customerId`, `order.totalInCents`, `customer.loyaltyTier`, `payment.amountInCents`
+- A throwing function leaves its span with `ERROR` status
+
+```js
+const exporter = createMemoryExporter();
+init({ service: "order-api-test", spanExporters: [exporter] });
+const { processOrder } = require("../src/process-order.js"); // after init
+
+await processOrder(args, deps);
+await flush();
+expect(exporter.findSpan("chargePayment").parentSpanId).toBe(exporter.findSpan("processOrder").spanId);
+```
+
+`trace()` binds its tracer when it wraps, so the SDK must be initialised before the traced modules load. `index.js` does the same thing with `require("./instrumentation.js")` on line one.
 
 ## Seeing traces locally
 
-For local development you can either:
-
-1) Use a terminal dashboard (in-process) via `autotel-terminal` (recommended):
-
-`autotel-terminal` is a library, not a standalone CLI. You wire it into your app during development by adding a streaming span processor and calling `renderTerminal()`.
-
-Minimal wiring looks like this (development-only):
-
-```js
-const { init } = require("autotel");
-const {
-  StreamingSpanProcessor,
-  createTerminalSpanStream,
-  renderTerminal,
-} = require("autotel-terminal");
-
-const streamingProcessor = new StreamingSpanProcessor(null);
-
-init({
-  service: "order-api",
-  spanProcessors: [streamingProcessor],
-});
-
-const stream = createTerminalSpanStream(streamingProcessor);
-renderTerminal({ title: "order-api traces" }, stream);
-```
-
-For a complete working example, see the upstream docs in `autotel-terminal`'s README.
-
-2) Or just print spans to the console (no backend needed):
+Print spans to stdout, no backend needed:
 
 ```bash
 AUTOTEL_DEBUG=true pnpm start
 ```
 
-What you should see: span start and end lines in stdout for the wrapped domain functions, along with trace IDs you can use to correlate a single request.
+Then `POST /orders` and watch span start and end lines with trace IDs you can use to follow one request.
 
-In real deployments, you typically send spans to an OTLP backend by setting standard OpenTelemetry env vars (for example, `OTEL_EXPORTER_OTLP_ENDPOINT`) and keeping `AUTOTEL_DEBUG` off.
+Or render an in-process terminal dashboard:
+
+```bash
+AUTOTEL_TERMINAL=true pnpm start
+```
+
+`autotel-terminal` is a library, wired in `instrumentation.js` behind that flag. See its README for the full API.
+
+In production, point the standard OpenTelemetry env vars (`OTEL_EXPORTER_OTLP_ENDPOINT` and friends) at your OTLP backend and leave `AUTOTEL_DEBUG` off.
 
 ## Running
 
 ```bash
 pnpm install
 pnpm test
-```
-
-## Try it out
-
-Run the server:
-
-```bash
+pnpm typecheck
 pnpm start
-```
-
-Run the server with the terminal dashboard:
-
-```bash
-AUTOTEL_TERMINAL=true pnpm start
 ```

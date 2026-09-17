@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "autotel": {
+      "command": "npx",
+      "args": ["autotel-mcp"],
+      "env": {
+        "AUTOTEL_BACKEND": "devtools",
+        "DEVTOOLS_BASE_URL": "http://localhost:4318"
+      }
+    }
+  }
+}

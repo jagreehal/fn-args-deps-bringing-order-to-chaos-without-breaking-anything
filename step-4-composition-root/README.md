@@ -1,33 +1,34 @@
 # Step 4: Composition Root
 
-> Remove default dependencies. Wire everything once at the application boundary.
+Delete the default dependencies. Wire everything once, at the application boundary.
 
-In step-2, every function had `deps = defaultDeps`, which kept singletons importable from domain code. This step removes those defaults entirely. Domain functions now _require_ their dependencies to be passed in. No fallback, no hidden coupling.
+In step 2 each function carried `deps = defaultDeps`, which let domain code import singletons. This step removes the defaults. Domain functions require their deps. No fallback, no hidden coupling.
 
 ## What changed
 
-### New directory structure
+### Directory structure
 
 ```
 src/
 ├── composition/
-│   └── create-order-service.js   ← wires infra → domain
+│   └── create-order-service.js   ← wires infra into domain
 ├── domain/
-│   ├── process-order.js          ← pure business logic, no imports from infra
+│   ├── process-order.js          ← business logic, no infra imports
+│   ├── types.js                  ← JSDoc typedefs for args and deps
 │   ├── check-inventory.js
 │   ├── charge-payment.js
 │   └── send-confirmation.js
 ├── infra/
-│   ├── db.js                     ← database client
-│   ├── stripe-payment.js         ← payment gateway
-│   └── sendgrid-email.js         ← email client
-├── instrumentation.js            ← autotel tracing init
+│   ├── db.js
+│   ├── stripe-payment.js
+│   └── sendgrid-email.js
+├── instrumentation.js
 └── index.js
 ```
 
 ### The composition root
 
-`create-order-service.js` is the single place where infrastructure meets domain logic. It instantiates the infra clients and wires them into the domain function's `deps` object:
+`create-order-service.js` is the one place where infrastructure meets domain logic:
 
 ```js
 function createOrderService() {
@@ -42,49 +43,61 @@ function createOrderService() {
     processOrder: (args) => processOrder(args, deps),
   };
 }
-
-module.exports = { createOrderService };
 ```
 
-### Boundary rules
+### The boundary, as a test
 
-- Domain code can call only what it receives via `deps`.
-- Domain code should not import from `infra/`.
-- The composition root can import both `domain/` and `infra/` and wire them together.
-- Route handlers call the service from the composition root, not `infra/` directly.
+The rule "domain never imports infra" used to live in this README. A README cannot fail a build. `tests/boundary.test.js` reads each file in `src/domain/` and fails on any `require()` of `infra/` or `composition/`:
 
-### The `OrderProcessor` class is removed
+```js
+const forbidden = /require\(["'][^"']*\/(infra|composition)\//;
 
-The class existed in steps 2-3 as a backward-compatible wrapper. Now that `processOrder` is called through the composition root, there is no need for the class at all.
+it.each(domainFiles)("%s only reaches infrastructure through deps", (file) => {
+  const offending = src.split("\n").filter((line) => forbidden.test(line));
+  expect(offending).toEqual([]);
+});
+```
 
-### Domain functions have no `defaultDeps`
+Add `const { db } = require("../infra/db.js")` to a domain file and the suite goes red with the offending line in the output. A review comment that repeats belongs here.
 
-In step-2: `async function processOrder(args, deps = defaultDeps)`
-In step-4: `async function processOrder(args, deps)`, where deps is required.
+### Rules the test enforces
 
-This means domain code has zero imports from `infra/`. You can read any domain file and understand its behavior without knowing which database or payment provider is in use.
+- Domain code calls only what arrives in `deps`.
+- Domain code does not import from `infra/` or `composition/`.
+- The composition root imports both and wires them.
+- Route handlers call the service from the composition root, never `infra/`.
 
-## Reintroducing `GET /orders/:id/status` safely
+### `OrderProcessor` is gone
 
-If you want the status endpoint back, keep the same boundary rules:
+The class survived steps 2 and 3 as a compatibility wrapper. `processOrder` now runs through the composition root, so the class has no callers and no reason to exist.
 
-- Add a small domain function like `get-order-status.js` with the same shape as everything else: `fn(args, deps)`.
-  - Its `deps` should include only what it needs (for example `getOrderStatusById(orderId)` or `getOrderById(orderId)`), not the whole database client.
-- Wire it in `src/composition/create-order-service.js` by passing in infra functions from `infra/db.js`.
-- The route handler calls the composition-root service method, never `infra/` directly.
+### `defaultDeps` is gone
 
-That way the endpoint is additive, testable via injected deps, and doesn’t pull infrastructure back into the domain.
+Step 2: `async function processOrder(args, deps = defaultDeps)`
+Step 4: `async function processOrder(args, deps)`
+
+You can read any domain file and understand its behaviour without knowing which database or payment provider sits behind it. The migration that step 2 started is complete: the new path works and the old path is deleted.
+
+## Adding `GET /orders/:id/status` back
+
+The status endpoint is out of scope here so the step stays about wiring. To add it, keep the same rules:
+
+- Add `domain/get-order-status.js` with the shape `fn(args, deps)`. Its `deps` carries what it uses (`getOrderById`), not the whole db client.
+- Wire it in `create-order-service.js` from `infra/db.js`.
+- The route calls the service method. The boundary test keeps you honest.
 
 ## What stayed the same
 
-- Business logic and calculation math are identical to step-3
-- `trace()` wrappers from step-3 are still in place
-- Tests inject deps the same way as before (they never relied on defaults)
-- The order-creation API (`POST /orders`) is unchanged. The status endpoint (`GET /orders/:id/status`) is not reimplemented in this step (intentionally out of scope so the step can focus on dependency wiring rather than endpoint parity)
+- Business logic and the maths are identical to step 3
+- The `trace()` wrappers are still in place
+- Tests inject deps the same way (they never used the defaults)
+- `POST /orders` is unchanged
 
-## Running tests
+## Running
 
 ```bash
 pnpm install
 pnpm test
+pnpm typecheck
+pnpm start
 ```

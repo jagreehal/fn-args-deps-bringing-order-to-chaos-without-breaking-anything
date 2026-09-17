@@ -1,36 +1,21 @@
 const { init } = require("autotel");
 
-const baseConfig = {
+const config = {
   service: "order-api",
   environment: process.env.NODE_ENV || "development",
   debug: process.env.AUTOTEL_DEBUG === "true",
 };
 
 if (process.env.AUTOTEL_TERMINAL === "true") {
-  // Development-only: render traces to an in-process terminal UI.
-  // (Loaded lazily so normal runs don't pay startup cost.)
-  // If the package isn't available, fall back to normal tracing init.
-  try {
-    const {
-      StreamingSpanProcessor,
-      createTerminalSpanStream,
-      renderTerminal,
-    } = require("autotel-terminal");
-
-    const streamingProcessor = new StreamingSpanProcessor(null);
-
-    init({
-      ...baseConfig,
-      spanProcessors: [streamingProcessor],
-    });
-
-    const stream = createTerminalSpanStream(streamingProcessor);
-    renderTerminal({ title: "order-api traces" }, stream);
-  } catch {
-    init(baseConfig);
-  }
+  // Development only: render spans in an in-process terminal dashboard.
+  // autotel-terminal is ESM, so it loads with import(); the SDK cannot take a
+  // processor after init(), so init() waits for the module. Wrappers created
+  // before init() still trace: the tracer is resolved per call.
+  import("autotel-terminal").then(({ StreamingSpanProcessor, createTerminalSpanStream, renderTerminal }) => {
+    const processor = new StreamingSpanProcessor(null);
+    init({ ...config, spanProcessors: [processor] });
+    renderTerminal({ title: "order-api traces" }, createTerminalSpanStream(processor));
+  });
 } else {
-  init(baseConfig);
+  init(config);
 }
-
-module.exports = {};

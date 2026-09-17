@@ -4,7 +4,6 @@
   "scripts": {
     "start": "node src/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "echo 'No lint'",
     "test": "echo 'No tests. Welcome to blackfield (JS).'"
   },
   "dependencies": {
@@ -12,7 +11,7 @@
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
-    "@types/node": "^25.5.0",
-    "typescript": "^5.9.3"
+    "@types/node": "^26.6.1",
+    "typescript": "^7.0.2"
   }
 }

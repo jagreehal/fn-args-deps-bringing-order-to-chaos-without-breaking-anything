@@ -1,115 +1,134 @@
-# fn(args, deps) - Bringing Order to Chaos Without Breaking Anything
+# fn(args, deps): Bringing Order to Chaos Without Breaking Anything
 
-You inherited a legacy JavaScript codebase. No tests, god classes, global singletons, `console.log` as observability. The kind of code where every change is a gamble.
+You inherit a legacy JavaScript codebase. No tests, god classes, global singletons, `console.log` as the only observability. Each change is a gamble.
 
-This repo shows how to incrementally transform it into a clean, testable, observable system without rewriting, without TypeScript, and without breaking anything along the way.
+This repo walks that codebase, step by step, into a testable and observable system. No rewrite, no TypeScript migration, and the API contract holds at every step.
 
 ![John Bercow Shouting Order In House of Commons](./john-bercow-order.gif)
 
-Every step is a working application. You can run each one independently, compare the diffs, and see exactly what changed and why.
+Each step is a working application. Run any one on its own, diff it against its neighbours, and see the exact change and the reason for it.
 
 ## The problem
 
-Most codebases fall into one of three realities:
+Codebases fall into three kinds.
 
-**Greenfield** is what the demos show. Net new code. You define intent, write a failing test, and build toward green. Every AI coding tool is optimized for this world.
+**Greenfield** is what the demos show. You define intent, write a failing test, and build toward green. Coding tools are tuned for this world.
 
-**Brownfield** is where most teams actually work. Existing codebase, still evolving. Tests exist but coverage is uneven. Documentation is chasing the code, not leading it.
+**Brownfield** is where most teams work. The codebase exists and keeps evolving. Coverage is uneven. Documentation chases the code.
 
-**Blackfield** is something different. Legacy systems under high load, on a deprecation path everyone agrees on and nobody has time to execute. Original authors gone. Tests, if they exist, describe the system as it was. Documentation, if it exists, lies. You're not trying to improve something. You're trying not to break something while slowly making it possible to change.
+**Blackfield** is worse. The system runs under load, sits on a deprecation path everyone agrees on, and nobody has time to execute. The original authors left. The tests, if any, describe the system as it was. The docs lie. The job is to keep it running while making it possible to change.
 
-Spec-driven development assumes you know what your system is supposed to do. In greenfield, true. In brownfield, partially true. In blackfield, false. Legacy systems accumulate behavior nobody planned: business rules encoded in conditionals that outlived everyone who understood them. The spec was never written, or was written and then made irrelevant by a decade of undocumented decisions.
+Spec-driven development assumes you know what the system should do. In greenfield that holds. In brownfield it half holds. In blackfield it fails: the business rules live in conditionals that outlived the people who wrote them, and the spec was either never written or made irrelevant by a decade of undocumented decisions.
 
-AI agents see the code but not the contract. They see the tests but not whether those tests still describe reality. The result is output that violates constraints nobody wrote down.
+An agent sees the code and misses the contract. It sees the tests and cannot tell whether they still describe reality. It ships output that breaks constraints nobody wrote down.
 
-This repo shows one sequence that works in blackfield systems: lock behavior with characterization tests, extract testable seams, add observability, then build features safely.
+This repo shows one sequence that works: lock behaviour with characterization tests, extract testable seams, add observability, then build features.
 
-## Why plain JavaScript?
+## Why plain JavaScript
 
-Most legacy refactoring guides assume you'll migrate to TypeScript first. That's a luxury many teams don't have. This repo proves you don't need it. Every pattern here (dependency injection, composition roots, distributed tracing, structured logging, feature flags) works in plain JS. TSConfig with `checkJs` gives you type-checking where you want it, without a migration.
+Most legacy refactoring guides start with "migrate to TypeScript". Many teams cannot afford that. Every pattern here (dependency injection, composition roots, distributed tracing, structured logging, feature flags) works in plain JS. `tsc` with `checkJs` type-checks every step. From step 4 the domain's argument and dependency shapes live as JSDoc typedefs in `src/domain/types.js`, so a wrong `deps` object fails the typecheck, not the request.
 
 ## The approach
 
-Two ideas make the whole thing work:
+Two ideas do the work.
 
-**`fn(args, deps)`**: Extract business logic into standalone functions that take their dependencies as arguments. No classes, no singletons, no module-mocking hacks everywhere. Tests pass in fakes directly.
+**`fn(args, deps)`.** Extract business logic into standalone functions that receive their dependencies as arguments. No classes, no singletons, no module-mocking. Tests pass fakes in directly.
 
-**[autotel](https://github.com/jagreehal/autotel)**: Wrap those functions with `trace()` to get distributed tracing for free. The wrapper is transparent: same function signature, tests don't change, but every call now creates a span in your tracing system.
+**[autotel](https://github.com/jagreehal/autotel).** Wrap those functions with `trace()` and each call records a span. The wrapper keeps the function signature, so tests do not change.
 
-Two ideas make it safe:
+Two ideas keep it safe.
 
-**Production telemetry as the spec that survived**: In blackfield systems, you often can't trust tickets, docs, or even old tests. What *did* survive is runtime behavior: real users kept triggering real workflows. This repo uses traces + structured logs (step-5) to make that behavior legible and queryable, so you can change code without inventing a spec you can't verify.
+**Production telemetry as the surviving spec.** In blackfield you cannot trust tickets, docs, or old tests. Runtime behaviour survived: real users kept triggering real workflows. Traces and structured logs (step 5) make that behaviour queryable, so you change code against evidence instead of a spec you invented.
 
-**Defaults as a strangler fig**: Many extracted functions start as `fn(args, deps = defaultDeps)` so existing callers keep working. New tests and new call sites can inject clean fakes. Once callers migrate, you remove the defaults and wire everything once at the boundary (step-4).
+**Defaults as branch by abstraction.** Extracted functions start as `fn(args, deps = defaultDeps)` so existing callers keep working. New tests and new call sites inject fakes. Once the callers migrate, you delete the defaults and wire everything once at the boundary (step 4). That is branch by abstraction: a seam inside the app, both paths alive behind it, then the old one deleted. A strangler fig does the same job at the edge, with a routing layer shifting traffic; this repo never needs one. Step 4 finishes the migration by deleting the old path, which is the step half-finished migrations skip.
 
-The techniques aren't new. Characterization tests, strangler figs, contract testing, composition roots: the legacy code community worked out most of the answers before AI entered the picture. What's new is combining them into a sequence that makes legacy systems legible, to humans and to agents, by capturing runtime behavior as structured, queryable context.
+**Where `fn(args, deps)` stops.** It is a pattern for the shell: code that talks to a database, a gateway, a mailer. Rules need inputs, not collaborators. Step 6 pulls the order arithmetic out of `processOrder` into a pure `calculateTotals()` with a table test and no fakes. Inject at the edge; keep the middle pure. Most of a codebase's tests should need no `deps` object at all.
+
+None of these techniques is new. Characterization tests, branch by abstraction, contract tests, composition roots: the legacy-code community worked them out long before agents. The sequence is the contribution. It makes a legacy system legible to people and to agents by capturing runtime behaviour as structured, queryable context.
 
 ## The steps
 
-| Step | What you learn (one line) |
+| Step | You learn |
 | --- | --- |
-| [step-0](./step-0-blackfield) | Identify blackfield pain points and establish a baseline you can’t safely change yet |
-| [step-1](./step-1-characterization) | Lock current behavior with characterization tests, even when the code is hostile to testing |
-| [step-2](./step-2-fn-args-deps) | Create a safe refactoring seam with `fn(args, deps)` and injected dependencies (no more module-mocking everywhere) |
-| [step-3](./step-3-autotel-trace) | Add distributed tracing as a transparent wrapper around domain functions (no behavior changes) |
-| [step-4](./step-4-composition-root) | Move wiring to a composition root and enforce domain/infra boundaries by requiring deps |
-| [step-5](./step-5-observable-codebase) | Make the system operable: structured logs, actionable errors, traces, and business events |
-| [step-6](./step-6-adding-features) | Add real features (IDs, webhook + flag, config) safely because the architecture stays clean |
+| [step-0](./step-0-blackfield) | Name the blackfield pain points and set a baseline you cannot yet change safely |
+| [step-1](./step-1-characterization) | Lock current behaviour with characterization tests, even when the code resists testing |
+| [step-2](./step-2-fn-args-deps) | Cut a refactoring seam with `fn(args, deps)` and injected dependencies |
+| [step-3](./step-3-autotel-trace) | Add distributed tracing as a wrapper around domain functions, with a test that proves spans exist |
+| [step-4](./step-4-composition-root) | Move wiring to a composition root and enforce the domain/infra boundary with a test |
+| [step-5](./step-5-observable-codebase) | Make the system operable: structured logs, structured errors, traces, business events |
+| [step-6](./step-6-adding-features) | Add real features (IDs, webhook behind a flag, config) on the clean architecture |
 
-Steps 0-5 are the refactoring journey. Step 6 is the payoff: adding real features to a codebase that's now easy to work with.
+Steps 0 to 5 are the refactor. Step 6 is the payoff.
 
-The sequence for legacy systems is not *write a spec, generate code, run tests*. It is: **observe production, extract behavioral contracts, encode as tests, use those as the spec, then bring the agent in.**
+This repo makes one flow changeable. [Using AI Agents in Legacy Apps](https://github.com/jagreehal/using-ai-agents-in-legacy-apps) picks up where step 6 ends: the same service with green, yellow and red zones around it, and the harness (zone map, blast-radius check, migration ratchet, observability gate, telemetry as the spec) that lets agents work on it safely.
+
+For a legacy system the sequence runs: observe production, extract behavioural contracts, encode them as tests, treat the tests as the spec, then bring the agent in.
+
+## Rules that live in tests, not prose
+
+A rule written in a README cannot fail a build. Each rule this repo cares about has a test that fails when someone breaks it:
+
+| Rule | Proof |
+| --- | --- |
+| Refactoring preserves today's behaviour | `step-1/tests/order-processor.characterization.test.js` |
+| No deps passed means the old singleton answers; deps passed means it is never touched | `step-2/tests/default-deps-seam.test.js` |
+| `trace()` records a span per call, nested under the caller, carrying business attributes | `step-3/tests/tracing.test.js` |
+| Domain code never imports `infra/` or `composition/` | `step-4..6/tests/boundary.test.js` |
+| Errors carry `status`, `code`, `why`, `fix` | `step-5..6/tests/process-order.test.js` |
+| The pricing rules hold for every tier and rounding edge, with no fakes | `step-6/tests/calculate-totals.test.js` |
+
+A review comment that repeats belongs in a test like these.
 
 ## What you can verify after each step
 
-- **Step 0**: You can run the server and trigger at least one happy path and one failure path.
-- **Step 1**: Tests pass and you can see which side effects happen on each path.
-- **Step 2**: Tests no longer need `jest.mock()` to swap singletons. They pass deps directly.
-- **Step 3**: You can enable tracing locally (no code changes) and see spans for domain calls.
-- **Step 4**: Domain code has no imports from `infra/`. Wiring happens in one place.
-- **Step 5**: You get request-scoped logs and structured errors you can query and alert on.
-- **Step 6**: New features land as additive modules with focused tests.
+- **Step 0**: run the server and trigger one happy path and one failure path.
+- **Step 1**: tests pass and show which side effects fire on each path.
+- **Step 2**: tests pass deps directly. No `jest.mock()` to swap singletons.
+- **Step 3**: `AUTOTEL_DEBUG=true pnpm start` prints spans for domain calls, and a test asserts them.
+- **Step 4**: domain code has no imports from `infra/`, and a test enforces it.
+- **Step 5**: request-scoped logs and structured errors you can query and alert on.
+- **Step 6**: new features land as additive modules with focused tests.
 
-## The honest sequence (what changes, what you get)
+## The honest sequence
 
-| Step | What changes | Public API changes? | What you get |
-| ---- | ------------ | ------------------- | ------------ |
-| 0 | Nothing. This is the mess | - | Starting point |
-| 1 | Add characterization tests | None | Behavioral lock (tripwires) |
-| 2 | Extract to `fn(args, deps = defaultDeps)` | Usually none | Testable seams |
-| 3 | Wrap with `trace()` | None | End-to-end visibility without rewrites |
-| 4 | Remove defaults, wire at boundary | At the boundary | Clean architecture + explicit deps |
-| 5 | Structured logs + actionable errors + events | Error shapes may change | Operable, queryable system |
-| 6 | Add features on a clean codebase | None | Fast feature work without regressions |
+| Step | Change | Public API changes | Result |
+| ---- | ------ | ------------------ | ------ |
+| 0 | Nothing. This is the mess | none | Starting point |
+| 1 | Add characterization tests | none | Behavioural tripwires |
+| 2 | Extract to `fn(args, deps = defaultDeps)` | none | Testable seams |
+| 3 | Wrap with `trace()` | none | Visibility without rewrites |
+| 4 | Delete defaults, wire at the boundary | at the boundary | Explicit deps, enforced layering |
+| 5 | Structured logs, errors, events | error shape changes | Queryable system |
+| 6 | Add features | none | Fast feature work |
 
 ## The domain
 
-An order processing system with payment (Stripe), inventory, and notification (email + webhook) integrations. Realistic enough to show real pain points, small enough to follow in a single sitting.
+An order-processing service with payment (Stripe), inventory, and notification (email and webhook) integrations. Realistic enough to hurt, small enough to read in one sitting.
 
 ## Running
 
 Each step is a standalone package. From the repo root:
 
 ```bash
-pnpm install          # install all steps
-pnpm test             # run tests in every step
+pnpm install
+pnpm test        # run tests in every step
+pnpm typecheck   # tsc --noEmit with checkJs, every step
 ```
 
-Or in a single step:
+Or in one step:
 
 ```bash
 cd step-2-fn-args-deps
-pnpm install
 pnpm test
+pnpm start
 ```
 
 ## Key libraries
 
-- [autotel](https://github.com/jagreehal/autotel): distributed tracing with zero-config `trace()` wrappers
-- [node-env-resolver](https://github.com/jagreehal/node-env-resolver): type-safe environment variable resolution (step-6)
+- [autotel](https://github.com/jagreehal/autotel): `trace()` wrappers, structured errors, in-memory exporters for tests
+- [pino](https://getpino.io/): structured JSON logging (step 5 onward)
 - [jest](https://jestjs.io/): test runner
-- [pino](https://getpino.io/): structured JSON logging (step-5+)
 
 ## Companion blog post
 
-[fn(args, deps) — Bringing Order to Chaos Without Breaking Anything](https://arrangeactassert.com/posts/fn-args-deps-bringing-order-to-chaos-without-breaking-anything)
+[fn(args, deps): Bringing Order to Chaos Without Breaking Anything](https://arrangeactassert.com/posts/fn-args-deps-bringing-order-to-chaos-without-breaking-anything)

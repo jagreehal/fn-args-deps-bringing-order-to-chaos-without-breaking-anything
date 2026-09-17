@@ -1,8 +1,7 @@
 const { init } = require("autotel");
 
 init({
-  service: "order-service",
-  debug: true,
+  service: "order-api",
+  environment: process.env.NODE_ENV || "development",
+  debug: process.env.AUTOTEL_DEBUG === "true",
 });
-
-module.exports = {};

@@ -1,45 +1,55 @@
 # Step 2: fn(args, deps = defaultDeps)
 
-This is the key migration step in the strangler fig pattern. Business logic has been extracted from the god class (`OrderProcessor`) into standalone functions.
+The migration step. Business logic moves out of the `OrderProcessor` god class into standalone functions, by branch by abstraction: a seam goes in, both implementations run behind it, and step 4 deletes the old one.
 
 ## What changed
 
-Every extracted function now has the shape:
+Each extracted function has this shape:
 
 ```js
 async function doSomething(args, deps = defaultDeps) { ... }
 ```
 
-- **`args`**: the business inputs (customerId, items, amounts, etc.)
-- **`deps`**: the side-effecting dependencies (database calls, payment charges, emails)
-- **`defaultDeps`**: wired to the existing singletons so callers don't break
+- `args`: the business inputs (customerId, items, amounts)
+- `deps`: the side-effecting collaborators (database calls, payment charges, emails)
+- `defaultDeps`: wired to the existing singletons so current callers keep working
 
-`defaultDeps` is a deliberate *temporary compromise*: it gives you a seam for testing and gradual migration, but it still means domain code can silently depend on infrastructure via imports. Step 4 removes this.
+`defaultDeps` is a deliberate, temporary compromise. It gives you a seam for testing and gradual migration, and it still lets domain code reach infrastructure through an import. Step 4 removes it.
 
-## The rule of this step
+## The seam, as a test
 
-- Domain logic should live in standalone functions that take `(args, deps)`.
-- In step 2, the only reason domain code can still reach infrastructure is `defaultDeps`.
-- The target state is step 4: no defaults, no infra imports from domain, wiring happens once.
+`tests/default-deps-seam.test.js` states the contract of this step in two assertions:
+
+```js
+// No deps: the old singleton answers, so existing callers keep working
+await chargePayment({ customerId: "cust_1", amountInCents: 5000 });
+expect(paymentGateway.charge).toHaveBeenCalledWith("cust_1", 5000);
+
+// Deps: the singleton is never touched
+await chargePayment(args, { charge: fake });
+expect(paymentGateway.charge).not.toHaveBeenCalled();
+```
+
+Step 4 deletes the first half of that file along with `defaultDeps`. A later step where the first test still passes has an unfinished migration.
 
 ## Extracted functions
 
-| File | Extracts from |
-|------|---------------|
+| File | Extracted from |
+|------|----------------|
 | `src/check-inventory.js` | `InventoryService.check()` |
-| `src/charge-payment.js` | Direct `paymentGateway.charge()` call |
-| `src/send-confirmation.js` | Direct `emailService.send()` call |
+| `src/charge-payment.js` | the direct `paymentGateway.charge()` call |
+| `src/send-confirmation.js` | the direct `emailService.send()` call |
 | `src/process-order.js` | `OrderProcessor.processOrder()` |
 
 ## What stayed the same
 
-- `src/config.js`, `src/db.js`, `src/payment-gateway.js`, `src/email-service.js`, `src/inventory-service.js`: identical to step-1. They still exist because `defaultDeps` imports them.
-- `src/order-processor.js`: the class still exists but its `processOrder` method now delegates to the extracted standalone function.
-- `src/index.js`: Express routes are unchanged. The API contract is identical.
+- `src/config.js`, `src/db.js`, `src/payment-gateway.js`, `src/email-service.js`, `src/inventory-service.js`: identical to step 1. `defaultDeps` still imports them.
+- `src/order-processor.js`: the class remains, and `processOrder` now delegates to the extracted function.
+- `src/index.js`: the Express routes and the API contract are unchanged.
 
-## Why this matters for testing
+## Testing
 
-Tests inject mock deps directly. No `jest.mock()`, no constructor ceremony, no module-level patching:
+Tests pass fake deps straight in. No `jest.mock()`, no constructor ceremony, no module patching:
 
 ```js
 const deps = {
@@ -51,17 +61,18 @@ const deps = {
 const order = await processOrder({ customerId: "c1", items }, deps);
 ```
 
-Each test controls exactly which dependencies it cares about. No shared mutable state. No mysterious test ordering bugs.
+Each test controls the dependencies it cares about. No shared mutable state, no test-ordering bugs.
 
 ## Avoid
 
-- Adding new `jest.mock()` in tests as your primary seam.
-- Letting extracted domain functions import singletons directly.
-- Growing `deps` into a grab bag. Keep it to what the function actually needs.
+- Reaching for `jest.mock()` as the primary seam in new tests
+- Letting an extracted function import a singleton directly
+- Growing `deps` into a grab bag. Pass what the function uses.
 
-## Running tests
+## Running
 
 ```bash
 pnpm install
 pnpm test
+pnpm typecheck
 ```

@@ -67,7 +67,12 @@ describe("processOrder", () => {
 
     await expect(
       processOrder({ customerId: "cust_unknown", items: sampleItems }, deps)
-    ).rejects.toThrow("Customer not found");
+    ).rejects.toMatchObject({
+      message: "Customer not found",
+      status: 404,
+      code: "CUSTOMER_NOT_FOUND",
+      fix: expect.any(String),
+    });
   });
 
   it("should throw on inventory shortage", async () => {
@@ -80,7 +85,11 @@ describe("processOrder", () => {
 
     await expect(
       processOrder({ customerId: "cust_1", items: sampleItems }, deps)
-    ).rejects.toThrow("Insufficient inventory");
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "INVENTORY_SHORTAGE",
+      why: "Items out of stock: p1",
+    });
 
     // Payment should never be attempted
     expect(deps.chargePayment).not.toHaveBeenCalled();
@@ -96,7 +105,7 @@ describe("processOrder", () => {
 
     await expect(
       processOrder({ customerId: "cust_1", items: sampleItems }, deps)
-    ).rejects.toThrow("Payment failed");
+    ).rejects.toMatchObject({ status: 402, code: "PAYMENT_FAILED" });
 
     // Stock should not be reserved if payment fails
     expect(deps.reserveStock).not.toHaveBeenCalled();

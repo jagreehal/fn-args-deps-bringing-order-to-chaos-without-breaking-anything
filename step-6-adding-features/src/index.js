@@ -1,7 +1,7 @@
 require("./instrumentation.js");
 const express = require("express");
+const { structuredErrorToJSON } = require("autotel");
 const { createOrderService } = require("./composition/create-order-service.js");
-const { OrderError } = require("./types.js");
 const { config } = require("./config.js");
 
 const app = express();
@@ -27,13 +27,9 @@ app.post("/orders", async (req, res) => {
     const order = await orderService.processOrder(req.body);
     res.status(201).json(order);
   } catch (error) {
-    if (error instanceof OrderError) {
-      res.status(error.status).json({
-        error: error.message,
-        code: error.code,
-        why: error.why,
-        fix: error.fix,
-      });
+    const structured = /** @type {import("autotel").StructuredError} */ (error);
+    if (structured.status) {
+      res.status(structured.status).json(structuredErrorToJSON(structured));
     } else {
       res.status(500).json({
         error: error instanceof Error ? error.message : "Internal server error",

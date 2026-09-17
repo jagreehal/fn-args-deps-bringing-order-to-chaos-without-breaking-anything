@@ -6,3 +6,7 @@ packages:
   - "step-4-composition-root"
   - "step-5-observable-codebase"
   - "step-6-adding-features"
+allowBuilds:
+  '@parcel/watcher': false
+  protobufjs: false
+  unrs-resolver: false

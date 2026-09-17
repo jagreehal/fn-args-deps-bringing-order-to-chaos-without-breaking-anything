@@ -40,14 +40,8 @@ describe("processOrder", () => {
     const deps = makeDeps();
     const order = await processOrder({ customerId: "cust_1", items: sampleItems }, deps);
 
-    // subtotal = 2 * 1000 = 2000
-    // gold discount 15% => Math.round(2000 * 0.15) = 300, after = 1700
-    // tax 8% => Math.round(1700 * 0.08) = 136
-    // total = 1700 + 136 = 1836
+    // The maths lives in calculate-totals.test.js. Here: the numbers reach the order and the charge.
     expect(order.totalInCents).toBe(1836);
-    expect(order.subtotalInCents).toBe(2000);
-    expect(order.discountInCents).toBe(300);
-    expect(order.taxInCents).toBe(136);
     expect(order.status).toBe("confirmed");
     expect(order.customerId).toBe("cust_1");
     expect(order.items).toEqual(sampleItems);
@@ -68,7 +62,12 @@ describe("processOrder", () => {
 
     await expect(
       processOrder({ customerId: "cust_unknown", items: sampleItems }, deps)
-    ).rejects.toThrow("Customer not found");
+    ).rejects.toMatchObject({
+      message: "Customer not found",
+      status: 404,
+      code: "CUSTOMER_NOT_FOUND",
+      fix: expect.any(String),
+    });
   });
 
   it("should throw on inventory shortage", async () => {
@@ -81,7 +80,11 @@ describe("processOrder", () => {
 
     await expect(
       processOrder({ customerId: "cust_1", items: sampleItems }, deps)
-    ).rejects.toThrow("Insufficient inventory");
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "INVENTORY_SHORTAGE",
+      why: "Items out of stock: p1",
+    });
 
     // Payment should never be attempted
     expect(deps.chargePayment).not.toHaveBeenCalled();
@@ -97,29 +100,9 @@ describe("processOrder", () => {
 
     await expect(
       processOrder({ customerId: "cust_1", items: sampleItems }, deps)
-    ).rejects.toThrow("Payment failed");
+    ).rejects.toMatchObject({ status: 402, code: "PAYMENT_FAILED" });
 
     // Stock should not be reserved if payment fails
     expect(deps.reserveStock).not.toHaveBeenCalled();
-  });
-
-  it("should apply bronze discount correctly", async () => {
-    const deps = makeDeps({
-      findCustomer: jest.fn().mockResolvedValue({
-        id: "cust_2",
-        name: "Bob",
-        email: "bob@test.com",
-        tier: "bronze",
-      }),
-    });
-
-    const order = await processOrder({ customerId: "cust_2", items: sampleItems }, deps);
-
-    // subtotal = 2000, bronze 5% => Math.round(2000 * 0.05) = 100, after = 1900
-    // tax 8% => Math.round(1900 * 0.08) = 152, total = 1900 + 152 = 2052
-    expect(order.subtotalInCents).toBe(2000);
-    expect(order.discountInCents).toBe(100);
-    expect(order.taxInCents).toBe(152);
-    expect(order.totalInCents).toBe(2052);
   });
 });

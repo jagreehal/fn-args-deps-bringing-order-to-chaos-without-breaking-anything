@@ -41,8 +41,9 @@ class DatabaseClient {
   }
 
   /**
-   * @param {object} order
-   * @returns {Promise<object>}
+   * @template {{ id: string }} T
+   * @param {T} order
+   * @returns {Promise<T>}
    */
   async saveOrder(order) {
     console.log(`[DB] Saving order ${order.id}`);

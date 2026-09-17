@@ -12,7 +12,7 @@ app.post("/orders", async (req, res) => {
     res.status(201).json(order);
   } catch (error) {
     console.error("[Server] Order failed:", error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: error instanceof Error ? error.message : "Internal server error" });
   }
 });
 

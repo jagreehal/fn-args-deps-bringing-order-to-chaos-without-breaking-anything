@@ -37,3 +37,5 @@ Thumbs.db
 # Optional
 *.local
 .cursor
+# pnpm local store (sandbox fallback)
+.pnpm-store/

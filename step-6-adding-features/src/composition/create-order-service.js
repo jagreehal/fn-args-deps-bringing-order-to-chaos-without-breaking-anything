@@ -9,7 +9,10 @@ const { createEmailClient } = require("../infra/sendgrid-email.js");
 const { createWebhookClient } = require("../infra/webhook-client.js");
 const pino = require("pino");
 
-/** No-op notifier used when the webhook feature flag is off */
+/**
+ * No-op notifier used when the webhook feature flag is off
+ * @type {(args: import("../domain/types.js").NotifyArgs) => Promise<void>}
+ */
 const noopNotify = async () => {};
 
 function createOrderService(config) {

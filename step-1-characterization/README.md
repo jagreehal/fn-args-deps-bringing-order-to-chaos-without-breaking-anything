@@ -1,44 +1,43 @@
 # Step 1: Characterization Tests
 
-> Lock behavior before changing anything.
+Lock behaviour before you change anything.
 
-This step keeps the code from step-0 as plain JavaScript (CommonJS `require()` / `module.exports`) and adds **characterization tests**, tests that assert "what happens now," not "what should happen." TypeScript is used only for type-checking via `tsc --noEmit` with `checkJs` enabled; the source files themselves are `.js` with JSDoc annotations.
+The code is identical to step 0. This step adds characterization tests: tests that assert what happens now, not what should happen. The tests pin the ugly parts too, because in an old system some of that ugliness is what the business runs on, and an agent will "fix" it behind a green suite.
 
 ## Why these tests are ugly
 
-The tests use `jest.mock()` to intercept every dependency because the code gives us no other choice. Every service is a **global singleton** instantiated at import time. There is no constructor injection, no factory function, no seam of any kind.
+Every dependency is a global singleton built at import time. There is no constructor injection, no factory, no seam. The only hook you have is patching modules, so the tests lean on `jest.mock()` for every service.
 
-This is not a testing problem. It is a design problem. The tests are ugly because the code is untestable.
+The tests are ugly because the code resists testing. Fix the code (step 2), and the tests get simpler.
 
-What to notice: because those singletons are imported and created at module load time, the only seam you have is patching modules (`jest.mock()`), not passing dependencies.
+## What the tests lock
 
-## What the tests lock down
+- The pricing calculation: subtotal, loyalty discount, tax
+- The call sequence: find customer, check inventory, charge, reserve, save, email
+- The failure paths: payment failure, missing customer, insufficient inventory
+- The side effects that fire, and the ones that do not, on each path
 
-- The pricing calculation (subtotal, loyalty discount, tax)
-- The call sequence (find customer, check inventory, charge, reserve, save, email)
-- The failure paths (payment failure, missing customer, insufficient inventory)
-- Side effects that do and don't happen on each path
+## How to write them in a hostile codebase
 
-## How to write characterization tests in a hostile codebase
+- **Pick one path.** Start with the happy path, then add one failure path at a time.
+- **Control the inputs.** Use a realistic request (a customerId and a couple of items) so you lock the maths.
+- **Mock at the boundary you have.** Here that boundary is `jest.mock()`, because the app builds singletons at import time.
+- **Assert the sequence.** Check which calls happened and which did not. Order matters when there are side effects.
+- **Make it a tripwire.** A refactor that changes behaviour should fail loudly.
 
-- **Pick one path**: start with the happy path, then add one failure path at a time.
-- **Control inputs**: use a realistic request body (customerId + a couple items) so you lock down the math.
-- **Mock at the boundary you have**: in step 1, that boundary is `jest.mock()` because the app builds singletons at import time.
-- **Assert sequence, not vibes**: verify which calls happened and which did not. Order matters when there are side effects.
-- **Make the test a tripwire**: if a refactor changes behavior, you want an obvious failure.
+## Who writes them
 
-## What passing means
+A person, or a separate agent session, before anyone touches the implementation. If the same session writes the tests and then makes them pass, the suite encodes whatever that session invented. Pin first, then let the agent work.
 
-- You have a stable snapshot of today's behavior, including the weird parts.
-- You can refactor in step 2 and know when you changed behavior by accident.
+## Passing means
 
-## What comes next
-
-In step 2, we refactor the code to accept dependencies as function arguments. The characterization tests protect us while we make that change. If we accidentally alter behavior, these tests will catch it.
+- You have a snapshot of today's behaviour, weird parts included.
+- You can refactor in step 2 and find out when you changed behaviour by accident.
 
 ## Running
 
 ```bash
 pnpm install
 pnpm test
+pnpm typecheck
 ```

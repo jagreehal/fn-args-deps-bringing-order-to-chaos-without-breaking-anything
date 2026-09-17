@@ -1,8 +1,8 @@
-# Step 6: Building Features on a Clean Codebase
+# Step 6: Adding Features on a Clean Codebase
 
-> This is the payoff. After five steps of refactoring, adding features is straightforward.
+The payoff. Three features land on step 5's architecture, each as an additive module with its own test, and one refactor shows where `fn(args, deps)` should stop.
 
-Builds on step-5's observable codebase to add three features. The architecture is already clean, so each one lands with minimal effort and low risk.
+The webhook is pseudo-greenfield work: a new module built in isolation from the rest of the codebase. The usual cost of that pattern is a second copy of the shared concerns (logging, tracing, error handling) that drifts from the first. Here the module receives them through `deps`, so nothing is duplicated and nothing drifts.
 
 ## What changed
 
@@ -11,12 +11,14 @@ Builds on step-5's observable codebase to add three features. The architecture i
 | File | Purpose |
 | --- | --- |
 | `src/domain/notify-webhook.js` | Posts order events to a webhook URL |
-| `src/infra/webhook-client.js` | Thin HTTP adapter for webhook POSTs |
-| `src/config.js` | Centralized config (plain CommonJS, no ESM required) |
-| `tests/notify-webhook.test.js` | Tests webhook payload and error propagation |
-| `tests/order-id-format.test.js` | Tests `ord_<uuid>` format and uniqueness |
+| `src/infra/webhook-client.js` | Thin HTTP adapter around `fetch` |
+| `src/config.js` | One place that reads and parses `process.env` |
+| `tests/notify-webhook.test.js` | Payload shape and error propagation |
+| `tests/order-id-format.test.js` | `ord_<uuid>` format and uniqueness |
+| `src/domain/calculate-totals.js` | The order's money maths as a pure function |
+| `tests/calculate-totals.test.js` | One table row per pricing rule |
 
-### 1. UUID order IDs
+### 1. Prefixed order IDs
 
 One line in `src/domain/process-order.js`:
 
@@ -26,35 +28,26 @@ One line in `src/domain/process-order.js`:
 +   id: `ord_${crypto.randomUUID()}`,
 ```
 
-Step 5 already generated IDs via `crypto.randomUUID()`. This step tightens the format to make IDs recognizable at a glance (`ord_...`) and easier to search/filter across logs, traces, and support tickets.
+Step 5 already used `crypto.randomUUID()`. The prefix makes an order ID recognisable at a glance in logs, traces, and support tickets. `tests/order-id-format.test.js` locks the format.
 
-### 2. Webhook notifications with a feature flag
+### 2. Webhook notifications behind a flag
 
-A new domain function (`src/domain/notify-webhook.js`) follows the same `fn(args, deps)` pattern as everything else:
+`src/domain/notify-webhook.js` has the same shape as every other domain function:
 
 ```js
-const notifyWebhook = trace(
-  (ctx) =>
-    async (args, deps) => {
-      const payload = {
-        text: `New order *${args.orderId}* -- $${...}`,
-        orderId: args.orderId,
-        // ...
-      };
-      await deps.postWebhook(payload);
-    }
-);
-
-module.exports = { notifyWebhook };
+const notifyWebhook = trace("notifyWebhook", async (args, deps) => {
+  ctx.setAttribute("webhook.orderId", args.orderId);
+  const payload = { text: `New order *${args.orderId}* ...`, orderId: args.orderId, /* ... */ };
+  await deps.postWebhook(payload);
+  deps.logger.info({ orderId: args.orderId }, "webhook notification sent");
+});
 ```
 
-The composition root controls whether it fires via a feature flag. This is the whole point of wiring deps in one place:
+The composition root decides whether it fires. That is the point of wiring deps in one place:
 
 ```js
 // composition/create-order-service.js
-const noopNotify = async () => {};
-
-let notifyOrder = noopNotify;
+let notifyOrder = async () => {};
 if (config.webhookEnabled) {
   const webhook = createWebhookClient(config.webhookUrl);
   notifyOrder = (args) =>
@@ -62,7 +55,7 @@ if (config.webhookEnabled) {
 }
 ```
 
-When `WEBHOOK_ENABLED=false` (the default), `notifyOrder` is a no-op, zero overhead, no webhook client created. Set `WEBHOOK_ENABLED=true` and `WEBHOOK_URL=https://hooks.slack.com/...` to enable it. No domain code changes needed.
+With `WEBHOOK_ENABLED=false` (the default) `notifyOrder` is a no-op and no client is created. Domain code does not know the flag exists.
 
 Enable it locally:
 
@@ -72,46 +65,62 @@ WEBHOOK_URL="https://hooks.slack.com/services/EXAMPLE" \
 pnpm start
 ```
 
-### 3. Config (CommonJS)
+### 3. Config
 
-New `src/config.js` replaces the scattered `process.env` parsing that was in `index.js`:
+`src/config.js` replaces the `process.env` parsing that sat in `index.js`:
 
 ```js
 const config = {
   DB_URL: envString("DB_URL", "postgres://localhost:5432/orders"),
   STRIPE_KEY: envString("STRIPE_KEY", "sk_test_fake"),
-  SMTP_HOST: envString("SMTP_HOST", "localhost"),
-  SMTP_PORT: envNumber("SMTP_PORT", 587),
   TAX_RATE: envNumber("TAX_RATE", 0.08),
   PORT: envNumber("PORT", 3000),
-  NODE_ENV: envString("NODE_ENV", "development"),
   WEBHOOK_ENABLED: envBoolean("WEBHOOK_ENABLED", false),
   WEBHOOK_URL: envString("WEBHOOK_URL", "https://hooks.slack.com/services/EXAMPLE"),
+  // ...
 };
-
-module.exports = { config };
 ```
 
-No ad-hoc `parseInt` or `parseFloat`, no `|| "fallback"` patterns. Defaults live next to the parsing logic.
+Three small helpers, no library. Defaults sit next to the parsing.
+
+### 4. The pure core
+
+`processOrder` used to do its own arithmetic between the inventory check and the charge. Nine lines of subtotal, discount, tax, and two roundings, tested only through the orchestrator: every case needed a `makeDeps()` with seven fakes to check a number.
+
+`src/domain/calculate-totals.js` is that arithmetic as a function of its inputs. No deps, no async, no fakes:
+
+```js
+function calculateTotals({ items, tier, discountRules, taxRate }) {
+  const subtotalInCents = items.reduce((sum, item) => sum + item.priceInCents * item.quantity, 0);
+  const discountInCents = Math.round(subtotalInCents * (discountRules.get(tier) ?? 0));
+  const afterDiscount = subtotalInCents - discountInCents;
+  const taxInCents = Math.round(afterDiscount * taxRate);
+  return { subtotalInCents, discountInCents, taxInCents, totalInCents: afterDiscount + taxInCents };
+}
+```
+
+Its test is a table: one row per tier, the rounding edges, the one-cent order, the empty order. `process-order.test.js` lost its per-tier case and keeps one assertion that the total reaches the charge.
+
+This is the limit of `fn(args, deps)`. It is a pattern for the shell, the code that talks to a database or a gateway. Rules do not need collaborators; they need inputs. Inject at the edge, keep the middle pure, and most of your tests stop needing fakes at all.
 
 ## What stayed the same
 
-The existing domain functions (`process-order.js`, `check-inventory.js`, `charge-payment.js`, `send-confirmation.js`), infrastructure layer, observability (tracing, logging, event tracking), error handling, and all existing tests are untouched. Every new feature is additive.
+The existing domain functions, the infra layer, tracing, logging, event tracking, error handling, and every existing test. The boundary test from step 4 still passes: the webhook client lives in `infra/`, and the domain reaches it through `deps.postWebhook`.
 
 ## The lesson
 
-In step-0, adding a webhook would have meant editing the god class, adding more constructor parameters, and hoping nothing breaks. Here:
+In step 0, adding a webhook meant editing the god class, adding a constructor parameter, and hoping. Here:
 
-- The domain function is a standalone file with its own test
-- The infrastructure adapter is a thin wrapper around `fetch`
-- The feature flag lives in the composition root, one `if` block
-- Existing tests don't need to change (they already mock their deps)
+- The domain function is one file with one test
+- The infra adapter is a thin wrapper around `fetch`
+- The flag is one `if` in the composition root
+- Existing tests did not change, because they already inject their deps
 
-That's the difference clean architecture makes.
-
-## Running tests
+## Running
 
 ```bash
 pnpm install
 pnpm test
+pnpm typecheck
+pnpm start
 ```
