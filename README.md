@@ -40,7 +40,7 @@ Two ideas keep it safe.
 
 **Production telemetry as the surviving spec.** In blackfield you cannot trust tickets, docs, or old tests. Runtime behaviour survived: real users kept triggering real workflows. Traces and structured logs (step 5) make that behaviour queryable, so you change code against evidence instead of a spec you invented.
 
-**Defaults as branch by abstraction.** Extracted functions start as `fn(args, deps = defaultDeps)` so existing callers keep working. New tests and new call sites inject fakes. Once the callers migrate, you delete the defaults and wire everything once at the boundary (step 4). That is branch by abstraction: a seam inside the app, both paths alive behind it, then the old one deleted. A strangler fig does the same job at the edge, with a routing layer shifting traffic; this repo never needs one. Step 4 finishes the migration by deleting the old path, which is the step half-finished migrations skip.
+**Defaults as branch by abstraction.** Extracted functions start as `fn(args, deps = defaultDeps)` so existing callers keep working. New tests and new call sites inject fakes. Once the callers migrate, you delete the defaults and wire everything once at the boundary (step 4). That is branch by abstraction: a seam inside the app, both paths alive behind it, then the old one deleted. A strangler fig does the same job at the edge, with a routing layer shifting traffic. This repo never needs one, because it is allowed to edit the legacy code. When you are not, see [When you may not touch the legacy code](#when-you-may-not-touch-the-legacy-code). Step 4 finishes the migration by deleting the old path, which is the step half-finished migrations skip.
 
 **Where `fn(args, deps)` stops.** It is a pattern for the shell: code that talks to a database, a gateway, a mailer. Rules need inputs, not collaborators. Step 6 pulls the order arithmetic out of `processOrder` into a pure `calculateTotals()` with a table test and no fakes. Inject at the edge; keep the middle pure. Most of a codebase's tests should need no `deps` object at all.
 
@@ -70,7 +70,7 @@ A rule written in a README cannot fail a build. Each rule this repo cares about 
 
 | Rule | Proof |
 | --- | --- |
-| Refactoring preserves today's behaviour | `step-1/tests/order-processor.characterization.test.js` |
+| Refactoring preserves today's behaviour: the answer, the call order, and the record that gets saved | `step-1/tests/order-processor.characterization.test.js` |
 | No deps passed means the old singleton answers; deps passed means it is never touched | `step-2/tests/default-deps-seam.test.js` |
 | `trace()` records a span per call, nested under the caller, carrying business attributes | `step-3/tests/tracing.test.js` |
 | Domain code never imports `infra/` or `composition/` | `step-4..6/tests/boundary.test.js` |
@@ -100,6 +100,34 @@ A review comment that repeats belongs in a test like these.
 | 4 | Delete defaults, wire at the boundary | at the boundary | Explicit deps, enforced layering |
 | 5 | Structured logs, errors, events | error shape changes | Queryable system |
 | 6 | Add features | none | Fast feature work |
+
+## When you may not touch the legacy code
+
+Everything above edits the legacy code: the seam in step 2 goes inside it. Sometimes that is the
+risk you can't take. Other services depend on its quirks, its hooks run on every save, and any
+fix, however small, can break a caller nobody knows about. Then keep the legacy code running
+exactly as it is and move the seam to the edge:
+
+1. **Proxy.** Put the new service in front of the legacy one, forwarding everything untouched.
+   It changes nothing a client sees, and every later step needs it.
+2. **Shadow.** Legacy still answers. The new code (written as `fn(args, deps)`, as here) answers
+   the same request as a dry run, on a store that writes nothing, and the two answers are
+   compared. Count matches and mismatches, by route, with field names and never values.
+3. **Serve.** The new code answers a route only once the mismatch count has stayed at zero.
+   Routes it doesn't port are still forwarded.
+
+Production traffic then does step 1's job, on every path real users take.
+
+Three things that approach teaches, which apply here too:
+
+- **Compare what gets stored, not only what gets answered.** Two answers can match while the
+  stored records differ: JSON shows a database id and its text form alike, and a mock that
+  echoes its input hides the difference entirely. Step 1 pins the saved record for that reason.
+- **Write accepted differences down, in code.** A timestamp, a version key, an id each side
+  mints for itself: keep them in a list next to the comparison, each with its reason, so that
+  deleting an entry makes the difference count again.
+- **Match the warts first, fix them later.** If the legacy code silently drops a field, the new
+  code drops it too. Each fix is its own step, measured the same way.
 
 ## The domain
 

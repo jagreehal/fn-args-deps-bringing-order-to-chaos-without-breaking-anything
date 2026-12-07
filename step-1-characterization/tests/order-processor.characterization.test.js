@@ -122,6 +122,32 @@ describe("OrderProcessor.processOrder — characterization", () => {
     expect(inventoryService.reserve).toHaveBeenCalledWith(TEST_ITEMS);
     expect(db.saveOrder).toHaveBeenCalledTimes(1);
     expect(emailService.send).toHaveBeenCalledTimes(1);
+
+    // toHaveBeenCalledWith says nothing about order. Compare when each mock was first called.
+    const sequence = [
+      db.findCustomer,
+      inventoryService.check,
+      paymentGateway.charge,
+      inventoryService.reserve,
+      db.saveOrder,
+      emailService.send,
+    ].map((fn) => fn.mock.invocationCallOrder[0]);
+    expect(sequence).toEqual([...sequence].sort((a, b) => a - b));
+  });
+
+  it("saves the order record as it is stored today", async () => {
+    await processor.processOrder(TEST_CUSTOMER_ID, TEST_ITEMS);
+
+    // The response and the stored record are two contracts. The saveOrder mock echoes its
+    // input, so the response test above can't tell them apart. Pin what gets written.
+    expect(db.saveOrder).toHaveBeenCalledWith({
+      id: expect.stringMatching(/^ord_\d+$/),
+      customerId: TEST_CUSTOMER_ID,
+      items: TEST_ITEMS,
+      totalInCents: 4131,
+      status: "confirmed",
+      createdAt: expect.any(Date),
+    });
   });
 
   it("throws when payment fails", async () => {

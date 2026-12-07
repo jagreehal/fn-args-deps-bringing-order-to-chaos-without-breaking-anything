@@ -13,7 +13,8 @@ The tests are ugly because the code resists testing. Fix the code (step 2), and 
 ## What the tests lock
 
 - The pricing calculation: subtotal, loyalty discount, tax
-- The call sequence: find customer, check inventory, charge, reserve, save, email
+- The call sequence: find customer, check inventory, charge, reserve, save, email, in that order
+- The record that gets saved, field by field: it is a contract of its own, separate from the response
 - The failure paths: payment failure, missing customer, insufficient inventory
 - The side effects that fire, and the ones that do not, on each path
 
@@ -22,7 +23,8 @@ The tests are ugly because the code resists testing. Fix the code (step 2), and 
 - **Pick one path.** Start with the happy path, then add one failure path at a time.
 - **Control the inputs.** Use a realistic request (a customerId and a couple of items) so you lock the maths.
 - **Mock at the boundary you have.** Here that boundary is `jest.mock()`, because the app builds singletons at import time.
-- **Assert the sequence.** Check which calls happened and which did not. Order matters when there are side effects.
+- **Assert the sequence.** Check which calls happened and which did not. Order matters when there are side effects, and `toHaveBeenCalledWith` does not check it: compare `mock.invocationCallOrder`.
+- **Pin what gets stored.** A mock that echoes its input makes the response look like the saved record. Assert the record passed to the save call, so a refactor that changes the stored shape fails.
 - **Make it a tripwire.** A refactor that changes behaviour should fail loudly.
 
 ## Who writes them
